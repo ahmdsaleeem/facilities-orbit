@@ -5,6 +5,7 @@
 <title>Assurances Dashboard</title>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
 
 <style>
 @font-face { font-family:'72 Condensed'; src:local('72 Condensed'); }
@@ -36,6 +37,21 @@ background:white;
 border-radius:4px;
 cursor:pointer;
 }
+
+  .export-btn{
+background:#16a34a;
+color:white;
+border:none;
+padding:8px 14px;
+border-radius:6px;
+cursor:pointer;
+font-weight:bold;
+}
+
+.export-btn:hover{
+background:#12803d;
+}
+  
 
 .assurance-col{
 max-width:260px;
@@ -190,7 +206,15 @@ background:#404040;color:white;cursor:pointer;
 </div>
 <div class="main">
 
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:15px;">
+
 <h2>Assurance Register</h2>
+
+<button onclick="exportToExcel()" class="export-btn">
+    Export to Excel
+</button>
+
+</div>
 
 <!-- KPI SECTION -->
 <div class="kpis">
@@ -794,7 +818,107 @@ loadData();
 
 }
   
-async function init() {
+async function exportToExcel(){
+
+const {data:assurances,error}=await supabaseClient
+.from("assurances")
+.select("*");
+
+if(error){
+    alert("Error exporting data");
+    return;
+}
+
+const {data:findings}=await supabaseClient
+.from("assurance_findings")
+.select("assurance_id,status,target_date");
+
+const today=new Date().toISOString().split("T")[0];
+
+const formatted=assurances.map(a=>{
+
+const rows=findings.filter(f=>f.assurance_id===a.id);
+
+const totalActions=rows.length;
+
+const openActions=rows.filter(x=>x.status!=="Closed").length;
+
+const overdueActions=rows.filter(x=>
+x.status!=="Closed" &&
+x.target_date &&
+x.target_date<today
+).length;
+
+let assuranceStatus="Planned";
+
+if(a.status==="Closed" && a.date_of_assurance){
+    assuranceStatus="Closed";
+}
+else if(a.date_of_assurance){
+    assuranceStatus="Open";
+}
+else if(a.planned_finish_date && today>a.planned_finish_date){
+    assuranceStatus="Overdue";
+}
+
+return{
+
+Depot:a.depot || "",
+
+Scope_Area:a.scope_area || "",
+
+Assurance_Name:a.assurance_name || "",
+
+Assurance_Type:a.assurance_type || "",
+
+Frequency:a.frequency || "",
+
+Lead:a.assurance_owner_email || "",
+
+Participants:a.participants || "",
+
+Description:a.brief_description || "",
+
+Planned_Start_Date:a.planned_start_date || "",
+
+Planned_Finish_Date:a.planned_finish_date || "",
+
+Date_of_Assurance:a.date_of_assurance || "",
+
+Status:assuranceStatus,
+
+Total_Actions:totalActions,
+
+Open_Actions:openActions,
+
+Overdue_Actions:overdueActions
+
+};
+
+});
+
+const ws=XLSX.utils.json_to_sheet(formatted);
+
+ws["!cols"]=Object.keys(formatted[0]).map(key=>({
+wch:Math.max(key.length,20)
+}));
+
+const wb=XLSX.utils.book_new();
+
+XLSX.utils.book_append_sheet(
+wb,
+ws,
+"Assurances"
+);
+
+XLSX.writeFile(
+wb,
+"Orbit_Assurances.xlsx"
+);
+
+}
+  
+  async function init() {
   const session = await checkAuthOrRedirect();
   if (!session) return;
 
